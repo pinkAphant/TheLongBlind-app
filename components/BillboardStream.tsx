@@ -65,7 +65,7 @@ export function BillboardStream() {
   const cardGeometries = useMemo(
     () =>
       Array.from({ length: BILLBOARD_POOL_SIZE }, () => {
-        const geo = new THREE.PlaneGeometry(0.95, 1.27);
+        const geo = new THREE.PlaneGeometry(1.62, 2.18);
         return geo;
       }),
     [],
@@ -235,17 +235,17 @@ export function BillboardStream() {
           ]}
           rotation={[0, BILLBOARD_YAW_RAD, 0]}
         >
-          {/* Steel stanchion legs stopping cleanly beneath the billboard frame */}
-          <mesh position={[-1.5, 1.35, -0.08]}>
-            <boxGeometry args={[0.16, 2.7, 0.16]} />
+          {/* Steel stanchion legs stopping cleanly beneath the jumbo billboard frame */}
+          <mesh position={[-2.4, 1.45, -0.08]}>
+            <boxGeometry args={[0.2, 2.9, 0.2]} />
             <meshStandardMaterial
               color="#1e293b"
               roughness={0.6}
               metalness={0.5}
             />
           </mesh>
-          <mesh position={[1.5, 1.35, -0.08]}>
-            <boxGeometry args={[0.16, 2.7, 0.16]} />
+          <mesh position={[2.4, 1.45, -0.08]}>
+            <boxGeometry args={[0.2, 2.9, 0.2]} />
             <meshStandardMaterial
               color="#1e293b"
               roughness={0.6}
@@ -259,9 +259,9 @@ export function BillboardStream() {
               beaconRefs.current[k] = el;
             }}
             visible={false}
-            position={[0, 26, -0.15]}
+            position={[0, 27, -0.15]}
           >
-            <cylinderGeometry args={[0.14, 0.34, 48, 8]} />
+            <cylinderGeometry args={[0.16, 0.38, 48, 8]} />
             <meshBasicMaterial
               color="#fbbf24"
               transparent
@@ -270,9 +270,9 @@ export function BillboardStream() {
             />
           </mesh>
 
-          {/* Nearest-neighbor Balatro card sprite mesh flush on left half of billboard */}
+          {/* Nearest-neighbor Balatro card sprite mesh flush on left side of jumbo billboard */}
           <mesh
-            position={[-1.45, 4.1, 0.06]}
+            position={[-2.38, 5.05, 0.06]}
             geometry={cardGeometries[k]}
             material={cardMaterials[k]}
             renderOrder={2}
@@ -282,21 +282,21 @@ export function BillboardStream() {
             }}
           />
 
-          {/* Pooled @react-three/uikit signal-driven billboard face */}
-          <group position={[0, 4.1, 0]}>
+          {/* Jumbo @react-three/uikit signal-driven highway billboard */}
+          <group position={[0, 5.05, 0]}>
             <Container
-              sizeX={4.4}
-              sizeY={2.8}
+              sizeX={7.0}
+              sizeY={4.1}
               pixelSize={0.01}
               fontFamilies={fontFamilies}
               fontFamily="m6"
               flexDirection="row"
               alignItems="center"
-              paddingLeft={135}
-              paddingRight={18}
-              paddingY={16}
-              borderRadius={10}
-              borderWidth={4}
+              paddingLeft={222}
+              paddingRight={24}
+              paddingY={22}
+              borderRadius={8}
+              borderWidth={5}
               borderColor={sigs.borderColorSig}
               backgroundColor={sigs.surfaceColorSig}
               cursor="pointer"
@@ -305,21 +305,21 @@ export function BillboardStream() {
                 handleOpenSlot(k);
               }}
             >
-              <Container flexDirection="column" gap={8} flexGrow={1}>
+              <Container flexDirection="column" gap={10} flexGrow={1}>
                 <Text
-                  fontSize={18}
+                  fontSize={24}
                   fontWeight="bold"
                   color={sigs.accentColorSig}
                 >
                   {sigs.headerSig}
                 </Text>
-                <Text fontSize={28} fontWeight="bold" color="#f8fafc">
+                <Text fontSize={40} fontWeight="bold" color="#f8fafc">
                   {sigs.titleSig}
                 </Text>
-                <Text fontSize={16} color="#cbd5e1">
+                <Text fontSize={22} color="#cbd5e1">
                   {sigs.metaSig}
                 </Text>
-                <Text fontSize={16} fontWeight="bold" color="#fbbf24">
+                <Text fontSize={22} fontWeight="bold" color="#fbbf24">
                   {sigs.stickerSig}
                 </Text>
               </Container>

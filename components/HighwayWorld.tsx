@@ -2,7 +2,6 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Bvh } from "@react-three/drei";
 import { useRapier } from "@react-three/rapier";
 import { type KhrAssetBundle } from "@khr3/core";
 import {
@@ -27,7 +26,7 @@ import {
   buildActiveAnte1Window,
   buildProceduralVehicleBundle,
   computeStarterSpawnAtSlot,
-  deriveLotVehicleSpec,
+  deriveLotDealershipCars,
   deriveStarterVehicleGene,
   loadValidatedStarterSupercarBundle,
   parseVehicleGeneOrFallback,
@@ -160,13 +159,16 @@ export function HighwayWorld({
     getHighwayAudio().playDoorLatch();
     let nextGeneHex = formatKolmogorovGene(starterGene);
     if (session.pilotedVehicleId.startsWith("lot-car-")) {
-      const num = Number.parseInt(
-        session.pilotedVehicleId.replace("lot-car-", ""),
-        10,
-      );
-      if (Number.isFinite(num) && num >= 1) {
-        const spec = deriveLotVehicleSpec(seed, deck, num - 1);
-        nextGeneHex = spec.geneHex;
+      const parts = session.pilotedVehicleId
+        .replace("lot-car-", "")
+        .split("-")
+        .map((s) => Number.parseInt(s, 10));
+      const lotNum = parts[0] ?? 1;
+      const bayNum = parts[1] ?? 1;
+      if (Number.isFinite(lotNum) && lotNum >= 1) {
+        const cars = deriveLotDealershipCars(seed, deck, lotNum - 1);
+        const picked = cars[Math.max(0, Math.min(cars.length - 1, bayNum - 1))] ?? cars[0];
+        if (picked) nextGeneHex = picked.geneHex;
       }
     }
     useHighwayStore.getState().setActiveVehicleGeneOrKey(nextGeneHex);
@@ -284,12 +286,10 @@ export function HighwayWorld({
         />
       ) : null}
 
-      <Bvh firstHitOnly>
-        <Suspense fallback={null}>
-          <BillboardStream />
-          <BoosterLots centerSectorZ={sectorZ} />
-        </Suspense>
-      </Bvh>
+      <Suspense fallback={null}>
+        <BillboardStream />
+        <BoosterLots centerSectorZ={sectorZ} />
+      </Suspense>
 
       <Suspense fallback={null}>
         <RemotePeers />

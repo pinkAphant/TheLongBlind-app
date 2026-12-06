@@ -9,22 +9,18 @@ export interface HighwayAudioEngine {
   isMuted: () => boolean;
 }
 
-const SAMPLE_URLS = {
-  booster: "/sounds/booster.wav",
-  brake: "/sounds/brake.wav",
-  cardFlip: "/sounds/card_flip.wav",
-  door: "/sounds/door.wav",
-  engine: "/sounds/engine.wav",
-} as const;
-
-type SampleKey = keyof typeof SAMPLE_URLS;
-
+/**
+ * Pure Web Audio synthesizer for The Long Blind:
+ * - Warm dual-oscillator lowpass engine purr modulated smoothly by speed (zero harsh WAV loops)
+ * - Crisp filtered noise + pitch envelope transients for card flips, booster packs, and door latches
+ */
 class WebAudioHighwayEngine implements HighwayAudioEngine {
   private ctx: AudioContext | null = null;
-  private buffers = new Map<SampleKey, AudioBuffer>();
-  private loading = false;
+  private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
-  private engineSource: AudioBufferSourceNode | null = null;
+  private oscSub: OscillatorNode | null = null;
+  private oscHarm: OscillatorNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
   private lastBrakeMs = 0;
 
@@ -41,63 +37,112 @@ class WebAudioHighwayEngine implements HighwayAudioEngine {
     if (this.ctx.state === "suspended") {
       this.ctx.resume().catch(() => {});
     }
-    if (!this.loading) {
-      this.loading = true;
-      void this.preloadSamples();
+    if (!this.noiseBuffer && this.ctx) {
+      const len = Math.floor(this.ctx.sampleRate * 0.35);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.noiseBuffer = buf;
     }
   }
 
-  private async preloadSamples(): Promise<void> {
-    if (!this.ctx) return;
-    const entries = Object.entries(SAMPLE_URLS) as [SampleKey, string][];
-    await Promise.all(
-      entries.map(async ([key, url]) => {
-        try {
-          const res = await fetch(url);
-          if (!res.ok || !this.ctx) return;
-          const arrayBuffer = await res.arrayBuffer();
-          const audioBuffer = await this.ctx.decodeAudioData(arrayBuffer);
-          this.buffers.set(key, audioBuffer);
-        } catch {
-          // Non-fatal in headless or autoplay-blocked browsers
-        }
-      }),
-    );
-  }
-
-  private playOneShot(key: SampleKey, volume = 0.35, rate = 1.0): void {
-    if (this.muted) return;
+  private ensureRunning(): AudioContext | null {
+    if (this.muted) return null;
     this.unlock();
-    if (!this.ctx || this.ctx.state !== "running") return;
-    const buffer = this.buffers.get(key);
-    if (!buffer) return;
-    const source = this.ctx.createBufferSource();
-    source.buffer = buffer;
-    source.playbackRate.value = rate;
-    const gain = this.ctx.createGain();
-    gain.gain.value = volume;
-    source.connect(gain);
-    gain.connect(this.ctx.destination);
-    source.start(0);
+    if (!this.ctx || this.ctx.state !== "running") return null;
+    return this.ctx;
   }
 
   playCardFlip(): void {
-    this.playOneShot("cardFlip", 0.38, 0.96 + Math.random() * 0.08);
+    const ctx = this.ensureRunning();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(1900, now);
+      bp.frequency.exponentialRampToValueAtTime(3400, now + 0.055);
+      bp.Q.value = 2.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.065);
+      src.connect(bp).connect(g).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.07);
+    }
+
+    const ping = ctx.createOscillator();
+    ping.type = "triangle";
+    ping.frequency.setValueAtTime(520, now);
+    ping.frequency.exponentialRampToValueAtTime(880, now + 0.05);
+    const pg = ctx.createGain();
+    pg.gain.setValueAtTime(0.06, now);
+    pg.gain.exponentialRampToValueAtTime(0.0008, now + 0.06);
+    ping.connect(pg).connect(ctx.destination);
+    ping.start(now);
+    ping.stop(now + 0.065);
   }
 
   playBoosterOpen(): void {
-    this.playOneShot("booster", 0.42, 1.0);
+    const ctx = this.ensureRunning();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [330, 440, 554.37, 659.25];
+    for (let i = 0; i < notes.length; i++) {
+      const t0 = now + i * 0.038;
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(notes[i]!, t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.075, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.22);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    }
   }
 
   playDoorLatch(): void {
-    this.playOneShot("door", 0.4, 1.0);
+    const ctx = this.ensureRunning();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.1);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
   }
 
   playBrakeScreech(): void {
-    const now = performance.now();
-    if (now - this.lastBrakeMs < 900) return;
-    this.lastBrakeMs = now;
-    this.playOneShot("brake", 0.24, 0.95);
+    const nowMs = performance.now();
+    if (nowMs - this.lastBrakeMs < 900) return;
+    this.lastBrakeMs = nowMs;
+    const ctx = this.ensureRunning();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1250, now);
+    bp.Q.value = 6.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.055, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.19);
   }
 
   updateEngineSpeed(speedKmh: number, driving: boolean): void {
@@ -108,28 +153,47 @@ class WebAudioHighwayEngine implements HighwayAudioEngine {
       return;
     }
 
-    const engineBuffer = this.buffers.get("engine");
-    if (!engineBuffer) return;
+    if (!this.oscSub || !this.oscHarm || !this.engineFilter || !this.engineGain) {
+      const sub = this.ctx.createOscillator();
+      sub.type = "sawtooth";
+      sub.frequency.value = 52;
 
-    if (!this.engineSource || !this.engineGain) {
-      const source = this.ctx.createBufferSource();
-      source.buffer = engineBuffer;
-      source.loop = true;
+      const harm = this.ctx.createOscillator();
+      harm.type = "triangle";
+      harm.frequency.value = 104;
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 220;
+      lp.Q.value = 1.2;
+
       const gain = this.ctx.createGain();
       gain.gain.value = 0;
-      source.connect(gain);
+
+      sub.connect(lp);
+      harm.connect(lp);
+      lp.connect(gain);
       gain.connect(this.ctx.destination);
-      source.start(0);
-      this.engineSource = source;
+      sub.start();
+      harm.start();
+
+      this.oscSub = sub;
+      this.oscHarm = harm;
+      this.engineFilter = lp;
       this.engineGain = gain;
     }
 
-    const clampedSpeed = Math.max(0, Math.min(speedKmh, 380));
-    const targetGain = driving ? 0.04 + (clampedSpeed / 380) * 0.14 : 0;
-    const targetRate = 0.65 + (clampedSpeed / 220) * 1.45;
+    const clamped = Math.max(0, Math.min(speedKmh, 380));
+    const u = clamped / 380;
+    const baseHz = 46 + u * 118;
+    const cutoffHz = 180 + u * 640;
+    const targetGain = driving ? 0.022 + u * 0.048 : 0;
     const now = this.ctx.currentTime;
+
+    this.oscSub.frequency.setTargetAtTime(baseHz, now, 0.07);
+    this.oscHarm.frequency.setTargetAtTime(baseHz * 1.5, now, 0.07);
+    this.engineFilter.frequency.setTargetAtTime(cutoffHz, now, 0.08);
     this.engineGain.gain.setTargetAtTime(targetGain, now, 0.08);
-    this.engineSource.playbackRate.setTargetAtTime(targetRate, now, 0.08);
   }
 
   setMuted(muted: boolean): void {

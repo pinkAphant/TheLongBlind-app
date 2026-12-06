@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { type KhrAssetBundle } from "@khr3/core";
+import { cloneKhrBundle, type KhrAssetBundle } from "@khr3/core";
+import { createMathCarTemplateBundle } from "@khr3/world";
 import {
   computeSplineSpawnPose,
   type SurfaceSpawnPose,
@@ -11,12 +12,7 @@ import {
   unpackKolmogorovGene,
 } from "@pinkaphant/kolmo/cars";
 import { ingestPlayableGlb } from "@pinkaphant/kolmo/autorig";
-import {
-  DEFAULT_R2_VAULT_BASE_URL,
-  R2_CAR_CATALOG,
-  loadR2CarBundle,
-  type R2CarEntry,
-} from "@pinkaphant/kolmo/vault";
+import { DEFAULT_VAULT_URL } from "@pinkaphant/kolmo/vault";
 import {
   childSeed,
   fbm2,
@@ -27,7 +23,7 @@ import {
   type V3,
 } from "@khr3/roads";
 
-export const VAULT_ASSETS_BASE = `${DEFAULT_R2_VAULT_BASE_URL}/assets`;
+export const VAULT_ASSETS_BASE = `${DEFAULT_VAULT_URL}/assets`;
 export const CHUNK_SIZE = 288;
 export const CHUNK_SEGMENTS = 96;
 export const HIGHWAY_HALF_WIDTH = 6.0;
@@ -36,13 +32,13 @@ export const MAX_CACHED_CHUNKS = 9;
 
 export const BILLBOARD_START_Z = 32;
 export const BILLBOARD_SPACING_M = 32;
-export const BILLBOARD_X = 10.5;
-export const BILLBOARD_YAW_RAD = Math.PI - (18 * Math.PI) / 180;
+export const BILLBOARD_X = 11.4;
+export const BILLBOARD_YAW_RAD = Math.PI - (16 * Math.PI) / 180;
 
 export const LOT_START_Z = 64;
 export const LOT_SPACING_M = 96;
-export const LOT_BUILDING_X = -14.5;
-export const LOT_VEHICLE_X = -10.6;
+export const LOT_BUILDING_X = -16.0;
+export const LOT_VEHICLE_X = -10.8;
 
 const CONTROL_STEP_Z = 72;
 const elevationNoiseSeed = childSeed(HIGHWAY_SEED, "ante1-highway-crest");
@@ -57,15 +53,15 @@ export function fnv1aUint32(text: string): number {
 }
 
 /**
- * Closed-form straight `+Z` Ante 1 desert highway centerline (`X = 0`, gentle long-wavelength crests,
- * max grade <= 0.045) so vehicles remain planted at 360+ km/h and JAML beacons remain visible on the horizon.
+ * Smooth long-wavelength `+Z` Ante 1 desert highway centerline (`X = 0`, true `680 m` wavelength crests,
+ * max grade <= 0.032) so vehicles stay planted at 360+ km/h and distant JAML beacons read clearly.
  */
 export function highwayElevationAtZ(z: number): number {
   const undulation =
-    3.6 * Math.sin(z * 0.0022) +
-    1.8 * Math.cos(z * 0.0051) +
-    4.5 *
-      fbm2(elevationNoiseSeed, 0, z * 0.14, {
+    3.2 * Math.sin(z * 0.0018) +
+    1.5 * Math.cos(z * 0.0041) +
+    4.2 *
+      fbm2(elevationNoiseSeed, 0, z, {
         wavelength: 680,
         octaves: 3,
         gain: 0.5,
@@ -160,9 +156,9 @@ export function buildActiveAnte1Window(
   const land = makeTerrain(HIGHWAY_SEED, corridorLandRoad, {
     amplitude: 14,
     noise: { wavelength: 240, octaves: 4, gain: 0.5, lacunarity: 2 },
-    maxSlope: 0.38,
-    minShoulder: 18,
-    verge: 12,
+    maxSlope: 0.36,
+    minShoulder: 22,
+    verge: 28,
   });
 
   const visiblePts: V3[] = [];
@@ -211,11 +207,10 @@ export function computeStarterSpawnAtSlot(slotIndex: number): {
   const carPose = computeSplineSpawnPose(
     sectorRoad,
     Math.max(4, Math.min(sectorRoad.length - 4, localS)),
-    2.4, // right-hand lane (`X = +2.4 m` since `left` points `-X` on a `+Z` spline -> wait: verify `left` direction!)
+    2.4,
     -0.64,
     0.04,
   );
-  // Ensure starter car sits cleanly in the right-hand lane (-2.2 m on +Z highway) facing +Z
   const y = highwayElevationAtZ(spawnZ);
   const alignedPose: SurfaceSpawnPose = {
     position: [-2.2, y + 0.72, spawnZ],
@@ -232,23 +227,79 @@ export function computeStarterSpawnAtSlot(slotIndex: number): {
   };
 }
 
+export type DealershipCarArchetype = "gt380" | "kolmogorov";
+
 export interface LotVehicleSpec {
   readonly id: string;
   readonly lotIndex: number;
+  readonly bayIndex: number;
+  readonly archetype: DealershipCarArchetype;
   readonly label: string;
   readonly gene: number;
   readonly geneHex: string;
   readonly hp: number;
   readonly massKg: number;
-  readonly r2Entry: R2CarEntry | null;
   readonly position: [number, number, number];
   readonly quaternion: [number, number, number, number];
 }
 
 export function deriveStarterVehicleGene(seed: string, deck: string): number {
-  // Enable bit 31 rocket booster on the starter highway cruiser for 360+ km/h runs
   const raw = fnv1aUint32(`starter:${seed}:${deck}`);
-  return ((raw | 0x80000000) >>> 0);
+  return (raw | 0x80000000) >>> 0;
+}
+
+/**
+ * Generates `2–5` deterministic parked vehicles for an Ante 1 Booster Pack dealership (`#1..#16`),
+ * mixing `@khr3/world`'s `KHR-GT380` lofted coupe and single-chassis `uint32` Kolmogorov highway cars.
+ */
+export function deriveLotDealershipCars(
+  seed: string,
+  deck: string,
+  lotIndex: number,
+  offeredCardCount?: number,
+): readonly LotVehicleSpec[] {
+  const baseHash = fnv1aUint32(`lot:${seed}:${deck}:${lotIndex}`);
+  const count =
+    offeredCardCount !== undefined && offeredCardCount >= 2
+      ? Math.min(5, Math.max(2, offeredCardCount))
+      : 2 + (baseHash % 4); // 2..5 cars
+
+  const centerZ = lotIndexToWorldZ(lotIndex) + 3.5;
+  const spacingZ = 5.4;
+  const startOffsetZ = -((count - 1) * 0.5) * spacingZ;
+  const yaw = Math.PI * 0.16;
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+  const quat: [number, number, number, number] = [q.x, q.y, q.z, q.w];
+
+  const cars: LotVehicleSpec[] = [];
+  for (let bay = 0; bay < count; bay++) {
+    const h = fnv1aUint32(`lot:${seed}:${deck}:${lotIndex}:bay:${bay}`);
+    const isGt380 = bay === 0 && lotIndex % 2 === 0;
+    const gene = ((h ^ 0x5bd1e995) | (bay === count - 1 ? 0x80000000 : 0)) >>> 0;
+    const geneHex = formatKolmogorovGene(gene);
+    const bp = unpackKolmogorovGene(gene);
+    const hp = isGt380 ? 420 : 340 + (h % 320);
+    const massKg = isGt380 ? 1300 : 1180 + (h % 460);
+    const label = isGt380
+      ? `KHR-GT380 Coupe #${lotIndex + 1}`
+      : `Kolmo ${bp.archetype.toUpperCase()} ${geneHex.slice(0, 6)}`;
+    const wz = centerZ + startOffsetZ + bay * spacingZ;
+    const gy = highwayElevationAtZ(wz);
+    cars.push({
+      id: bay === 0 ? `lot-car-${lotIndex + 1}` : `lot-car-${lotIndex + 1}-${bay + 1}`,
+      lotIndex,
+      bayIndex: bay,
+      archetype: isGt380 ? "gt380" : "kolmogorov",
+      label,
+      gene,
+      geneHex,
+      hp,
+      massKg,
+      position: [LOT_VEHICLE_X, gy + 0.72, wz],
+      quaternion: quat,
+    });
+  }
+  return cars;
 }
 
 export function deriveLotVehicleSpec(
@@ -256,44 +307,7 @@ export function deriveLotVehicleSpec(
   deck: string,
   lotIndex: number,
 ): LotVehicleSpec {
-  const worldZ = lotIndexToWorldZ(lotIndex) - 10;
-  const groundY = highwayElevationAtZ(worldZ);
-  const hash = fnv1aUint32(`lot:${seed}:${deck}:${lotIndex}`);
-  const catalogEntry =
-    lotIndex % 2 === 0
-      ? R2_CAR_CATALOG[hash % R2_CAR_CATALOG.length] ?? null
-      : null;
-
-  const gene = catalogEntry
-    ? catalogEntry.gene >>> 0
-    : ((hash ^ 0x5bd1e995) >>> 0);
-  const geneHex = formatKolmogorovGene(gene);
-  const bp = unpackKolmogorovGene(gene);
-  const hp = catalogEntry ? Math.round(catalogEntry.ecctrlHp) : 340 + (hash % 320);
-  const massKg = catalogEntry ? Math.round(catalogEntry.massKg) : 1180 + (hash % 480);
-  const label = catalogEntry
-    ? catalogEntry.name
-    : `Kolmo ${bp.archetype.toUpperCase()} ${geneHex.slice(0, 6)}`;
-
-  // Angled slightly toward the highway (+18 deg around +Y)
-  const yaw = Math.PI * 0.14;
-  const q = new THREE.Quaternion().setFromAxisAngle(
-    new THREE.Vector3(0, 1, 0),
-    yaw,
-  );
-
-  return {
-    id: `lot-car-${lotIndex + 1}`,
-    lotIndex,
-    label,
-    gene,
-    geneHex,
-    hp,
-    massKg,
-    r2Entry: catalogEntry,
-    position: [LOT_VEHICLE_X, groundY + 0.72, worldZ],
-    quaternion: [q.x, q.y, q.z, q.w],
-  };
+  return deriveLotDealershipCars(seed, deck, lotIndex)[0]!;
 }
 
 export interface VehicleSiValidation {
@@ -304,10 +318,6 @@ export interface VehicleSiValidation {
   readonly reason?: string;
 }
 
-/**
- * Numeric SI Orientation & Scale Gate (`1.0 = 1 m`, `+Y` up, `+Z` forward, `[1,1,1]` root scale,
- * length >= width so zero sideways chassis spawn, and 4 valid wheel corners).
- */
 export function verifyVehicleBundleSi(
   bundle: KhrAssetBundle,
 ): VehicleSiValidation {
@@ -375,53 +385,60 @@ export function verifyVehicleBundleSi(
   };
 }
 
-const bundleCache = new Map<string, Promise<KhrAssetBundle>>();
+/**
+ * Strips multi-body breakaway panel joints (`b.joint === null`) so high-speed highway cruisers and
+ * parked dealership vehicles mount as a rock-solid single Rapier rigid body with zero panel rattle.
+ */
+function freezeSingleChassisBodies(raw: KhrAssetBundle): KhrAssetBundle {
+  const primaryBodies = raw.bodies.filter((b) => b.joint === null);
+  const chassis = primaryBodies[0];
+  return {
+    ...raw,
+    socketPoses: raw.socketPoses ?? {},
+    bodies: primaryBodies,
+    totalDynamicMass: chassis ? chassis.mass : raw.totalDynamicMass,
+    centerOfMass: chassis ? chassis.centerOfMass : raw.centerOfMass,
+  };
+}
+
+let cachedGt380SingleBody: KhrAssetBundle | null = null;
+
+export function buildGt380HighwayBundle(): KhrAssetBundle {
+  if (!cachedGt380SingleBody) {
+    const base = createMathCarTemplateBundle();
+    const withPoses: KhrAssetBundle = {
+      ...base,
+      socketPoses: base.socketPoses ?? {},
+    };
+    cachedGt380SingleBody = freezeSingleChassisBodies(cloneKhrBundle(withPoses));
+  }
+  return cachedGt380SingleBody;
+}
 
 export function buildProceduralVehicleBundle(
   gene: number,
   options?: { label?: string; hp?: number; massKg?: number },
 ): KhrAssetBundle {
-  return compileKolmogorovCarBundle(gene >>> 0, {
+  const raw = compileKolmogorovCarBundle(gene >>> 0, {
     label: options?.label,
     engineHpOverride: options?.hp,
     massKgOverride: options?.massKg,
   });
+  return freezeSingleChassisBodies(raw);
 }
 
-export function loadValidatedLotVehicleBundle(
-  spec: LotVehicleSpec,
-): Promise<KhrAssetBundle> {
-  const cacheKey = spec.r2Entry
-    ? `r2:${spec.r2Entry.key}:${spec.geneHex}`
-    : `gene:${spec.geneHex}:${spec.hp}`;
-  const hit = bundleCache.get(cacheKey);
-  if (hit) return hit;
-
-  const promise = (async () => {
-    if (spec.r2Entry && spec.r2Entry.r2Uploaded) {
-      try {
-        const res = await loadR2CarBundle(spec.r2Entry, {
-          fallbackToProcedural: true,
-          timeoutMs: 6000,
-        });
-        const check = verifyVehicleBundleSi(res.bundle);
-        if (check.ok) {
-          return res.bundle;
-        }
-      } catch {
-        // Fallback to deterministic Kolmogorov car below
-      }
-    }
-    return buildProceduralVehicleBundle(spec.gene, {
-      label: spec.label,
-      hp: spec.hp,
-      massKg: spec.massKg,
-    });
-  })();
-
-  bundleCache.set(cacheKey, promise);
-  return promise;
+export function buildLotVehicleBundle(spec: LotVehicleSpec): KhrAssetBundle {
+  if (spec.archetype === "gt380") {
+    return buildGt380HighwayBundle();
+  }
+  return buildProceduralVehicleBundle(spec.gene, {
+    label: spec.label,
+    hp: spec.hp,
+    massKg: spec.massKg,
+  });
 }
+
+const bundleCache = new Map<string, Promise<KhrAssetBundle>>();
 
 export function loadValidatedStarterSupercarBundle(
   fallbackGene: number,
@@ -460,9 +477,9 @@ export function loadValidatedStarterSupercarBundle(
 }
 
 /**
- * Equips an ingested `.glb` chassis (`BalatroSupercar.glb`) with twin rear `+Z` rocket thrusters
- * (`waterConfig: { airThrustScale: 1 }`, `flightTune: { controlMode: "6DOF" }`) so holding `Shift`
- * accelerates smoothly past 300–360+ km/h along the infinite Ante 1 highway.
+ * Equips an ingested `.glb` chassis (`BalatroSupercar.glb`) with twin rear `+Z` `ThrustPropeller`s
+ * while keeping standard `VELOCITY` wheeled vehicle dynamics (`waterConfig: { airThrustScale: 1 }`
+ * handled automatically by `@pinkaphant/kolmo` `<Vehicle>` — never `controlMode: "6DOF"`).
  */
 export function attachRearRocketBoosters(
   bundle: KhrAssetBundle,
@@ -536,13 +553,6 @@ export function attachRearRocketBoosters(
   return {
     ...bundle,
     propellers,
-    flightTune: {
-      controlMode: "6DOF",
-      rateP: 0,
-      baseControlTorque: 0,
-      linearDamping6DOF: 0,
-      ...bundle.flightTune,
-    },
   };
 }
 

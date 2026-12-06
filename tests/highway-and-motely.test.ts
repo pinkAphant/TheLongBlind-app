@@ -16,6 +16,7 @@ import {
   attachRearRocketBoosters,
   buildActiveAnte1Window,
   buildProceduralVehicleBundle,
+  deriveLotDealershipCars,
   deriveLotVehicleSpec,
   lotIndexToWorldZ,
   packCapSignWorldZ,
@@ -218,12 +219,15 @@ test("highway spatial coordinates, 9-chunk LRU cache, and vehicle SI orientation
   assert.equal(cache.size, 9, "LRU cache must stay bounded at 9 terrain chunks");
 
   for (let j = 0; j < 16; j++) {
+    const lotCars = deriveLotDealershipCars("F9111111", "Ghost", j);
+    assert.ok(lotCars.length >= 2 && lotCars.length <= 5, "Each dealership parks 2..5 cars");
     const spec = deriveLotVehicleSpec("F9111111", "Ghost", j);
     const bundle = buildProceduralVehicleBundle(spec.gene, {
       label: spec.label,
       hp: spec.hp,
       massKg: spec.massKg,
     });
+    assert.equal(bundle.bodies.length, 1, "Highway cars use a rock-solid single chassis body");
     const si = verifyVehicleBundleSi(bundle);
     assert.equal(si.ok, true, `Vehicle #${j + 1} failed SI gate: ${si.reason}`);
     assert.deepEqual(si.scale, [1, 1, 1]);
@@ -276,7 +280,7 @@ test("BalatroSupercar.glb SI orientation, +X wheel axle spin, and twin rear rock
   assert.deepEqual(si.scale, [1, 1, 1]);
   assert.equal(si.wheelCount, 4);
   assert.equal(boosted.propellers.length, 2, "Expected twin rear rocket boosters");
-  assert.equal(boosted.flightTune?.controlMode, "6DOF");
+  assert.equal(boosted.flightTune?.controlMode, undefined, "Wheeled booster cars stay in VELOCITY wheel mode");
   for (const p of boosted.propellers) {
     assert.ok(p.position[2] < -1.5, "Booster nozzle must sit at rear (-Z)");
     assert.ok(p.maxThrust > 5000, "Booster must provide +Z highway thrust");

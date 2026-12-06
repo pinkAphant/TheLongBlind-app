@@ -11,7 +11,6 @@ import {
   type EcctrlHandle,
 } from "@pinkaphant/kolmo";
 import {
-  VAULT_ASSETS_BASE,
   buildSectorRoad,
   computeStarterSpawnAtSlot,
 } from "@/lib/highway";
@@ -189,16 +188,7 @@ export function HighwayExperience({
           </Suspense>
         </Actor>
 
-        <Toolgun
-          src={`${VAULT_ASSETS_BASE}/weapons/kolmogorov_pistol.glb`}
-          actorRef={actorRef}
-          defaultArmedAsset={{
-            id: "hatchback",
-            name: "Kolmo Hatchback",
-            src: `${VAULT_ASSETS_BASE}/cars/kolmogorov_hatchback.glb`,
-            kind: "vehicle",
-          }}
-        />
+        <Toolgun actorRef={actorRef} />
 
         <Hud />
       </Game>

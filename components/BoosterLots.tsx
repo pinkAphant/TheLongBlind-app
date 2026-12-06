@@ -1,20 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
 import { Container, Text } from "@react-three/uikit";
 import { useM6FontFamilies } from "@/lib/uikit-font";
-import { type KhrAssetBundle } from "@khr3/core";
-import { Prop, Vehicle } from "@pinkaphant/kolmo";
+import { Vehicle } from "@pinkaphant/kolmo";
 import {
   CHUNK_SIZE,
   LOT_BUILDING_X,
-  VAULT_ASSETS_BASE,
-  buildProceduralVehicleBundle,
-  deriveLotVehicleSpec,
+  buildLotVehicleBundle,
+  deriveLotDealershipCars,
   highwayElevationAtZ,
-  loadValidatedLotVehicleBundle,
   lotIndexToWorldZ,
   packCapSignWorldZ,
   type LotVehicleSpec,
@@ -25,30 +22,7 @@ import { useHighwayStore } from "@/lib/store";
 import { getHighwayAudio } from "@/lib/audio";
 
 function LotParkedCar({ spec }: { readonly spec: LotVehicleSpec }) {
-  const initialBundle = useMemo(
-    () =>
-      buildProceduralVehicleBundle(spec.gene, {
-        label: spec.label,
-        hp: spec.hp,
-        massKg: spec.massKg,
-      }),
-    [spec.gene, spec.label, spec.hp, spec.massKg],
-  );
-  const [bundle, setBundle] = useState<KhrAssetBundle>(initialBundle);
-
-  useEffect(() => {
-    setBundle(initialBundle);
-    if (!spec.r2Entry?.r2Uploaded) return;
-    let cancelled = false;
-    loadValidatedLotVehicleBundle(spec)
-      .then((loaded) => {
-        if (!cancelled) setBundle(loaded);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [initialBundle, spec]);
+  const bundle = useMemo(() => buildLotVehicleBundle(spec), [spec]);
 
   return (
     <Vehicle
@@ -82,8 +56,13 @@ export function BoosterLots({
       .map((building) => {
         const z = lotIndexToWorldZ(building.lotIndex);
         const y = highwayElevationAtZ(z);
-        const car = deriveLotVehicleSpec(seed, deck, building.lotIndex);
-        return { building, z, y, car };
+        const cars = deriveLotDealershipCars(
+          seed,
+          deck,
+          building.lotIndex,
+          building.pack?.items.length,
+        );
+        return { building, z, y, cars };
       })
       .filter((entry) => entry.z >= zMin && entry.z <= zMax);
   }, [packBuildings, seed, deck, zMin, zMax]);
@@ -110,18 +89,19 @@ export function BoosterLots({
       const b = buildings[i]!;
       const bz = lotIndexToWorldZ(b.lotIndex);
       const dz = camPos.z - bz;
-      if (Math.abs(dz) > 22) continue;
+      if (Math.abs(dz) > 26) continue;
       const dx = camPos.x - LOT_BUILDING_X;
       const dSq = dx * dx + dz * dz;
-      if (dSq <= 440 && (!closest || dSq < closest.distSq)) {
-        const car = deriveLotVehicleSpec(
+      if (dSq <= 520 && (!closest || dSq < closest.distSq)) {
+        const cars = deriveLotDealershipCars(
           useHighwayStore.getState().seed,
           useHighwayStore.getState().deck,
           b.lotIndex,
+          b.pack?.items.length,
         );
         closest = {
           building: b,
-          carLabel: car.label,
+          carLabel: `${cars[0]!.label} (+${cars.length - 1} in lot)`,
           distSq: dSq,
         };
       }
@@ -150,14 +130,14 @@ export function BoosterLots({
   };
 
   return (
-    <group name="RightShoulderAnte1PackBuildings">
-      {visibleLots.map(({ building, z, y, car }) => {
+    <group name="RightShoulderAnte1PackDealerships">
+      {visibleLots.map(({ building, z, y, cars }) => {
         const packTitle = building.pack
           ? `${building.pack.displayName} ($${building.pack.cost})`
           : "PETROGLYPH VAULT BAY";
         const cardSummary = building.pack
           ? building.pack.items
-              .slice(0, 3)
+              .slice(0, 4)
               .map((c) => c.displayName)
               .join(" • ")
           : building.statusBadge;
@@ -168,26 +148,26 @@ export function BoosterLots({
               position={[LOT_BUILDING_X, y, z]}
               rotation={[0, Math.PI * 0.5, 0]}
             >
-              {/* Concrete lot slab offset cleanly above shoulder */}
-              <mesh position={[0, 0.06, 0]}>
-                <boxGeometry args={[12, 0.12, 9]} />
+              {/* Dealership forecourt slab offset cleanly above shoulder */}
+              <mesh position={[0, 0.06, 2.5]}>
+                <boxGeometry args={[28, 0.12, 13]} />
                 <meshStandardMaterial color="#1f2937" roughness={0.9} />
               </mesh>
 
-              {/* Fixed Rapier building volume so cars can bump the storefront */}
+              {/* Fixed Rapier dealership showroom volume */}
               <RigidBody type="fixed" colliders={false}>
-                <CuboidCollider args={[4.4, 2.1, 2.6]} position={[0, 2.22, -1.5]} />
+                <CuboidCollider args={[5.2, 2.2, 2.8]} position={[0, 2.32, -2.2]} />
               </RigidBody>
 
-              {/* Modular low-poly shop pavilion */}
+              {/* Modular low-poly dealership showroom */}
               <mesh
-                position={[0, 2.22, -1.5]}
+                position={[0, 2.32, -2.2]}
                 onClick={(e) => {
                   e.stopPropagation();
                   openBuilding(building);
                 }}
               >
-                <boxGeometry args={[8.8, 4.2, 5.2]} />
+                <boxGeometry args={[10.4, 4.4, 5.6]} />
                 <meshStandardMaterial
                   color="#111827"
                   roughness={0.75}
@@ -195,9 +175,9 @@ export function BoosterLots({
                 />
               </mesh>
 
-              {/* Color-coded tier fascia trim (non-overlapping above pavilion roof) */}
-              <mesh position={[0, 4.55, -1.5]}>
-                <boxGeometry args={[9.2, 0.44, 5.6]} />
+              {/* Color-coded tier fascia trim cleanly above roof */}
+              <mesh position={[0, 4.74, -2.2]}>
+                <boxGeometry args={[10.8, 0.44, 6.0]} />
                 <meshStandardMaterial
                   color={building.trimColor}
                   emissive={building.trimColor}
@@ -206,19 +186,9 @@ export function BoosterLots({
                 />
               </mesh>
 
-              {/* Optional R2 vault roadside canopy accent on Landmark Building #1 */}
-              {building.buildingNumber === 1 ? (
-                <Prop
-                  id={`pack-lot-sign-${building.buildingNumber}`}
-                  src={`${VAULT_ASSETS_BASE}/city/neon-petro-sign.glb`}
-                  position={[-5.2, 0.12, 2.6]}
-                  fixed
-                />
-              ) : null}
-
-              {/* Interactive Booster Pack Pedestal in front of shop */}
+              {/* Interactive Booster Pack Pedestal */}
               <mesh
-                position={[0, 0.92, 2.2]}
+                position={[0, 0.96, 1.4]}
                 onClick={(e) => {
                   e.stopPropagation();
                   openBuilding(building);
@@ -232,34 +202,46 @@ export function BoosterLots({
                 />
               </mesh>
 
-              {/* JAML match sky beacon over matching pack buildings */}
               {building.isJamlMatch ? (
-                <mesh position={[0, 26, -1.5]}>
-                  <cylinderGeometry args={[0.2, 0.45, 44, 8]} />
+                <mesh position={[0, 26, -2.2]}>
+                  <cylinderGeometry args={[0.22, 0.48, 44, 8]} />
                   <meshBasicMaterial
                     color="#fbbf24"
                     transparent
-                    opacity={0.4}
+                    opacity={0.42}
                     depthWrite={false}
                   />
                 </mesh>
               ) : null}
+            </group>
 
-              {/* Storefront @react-three/uikit Fascia Sign facing the highway (-X in world) */}
-              <group position={[0, 3.1, 1.15]}>
+            {/* Oncoming `-Z` Highway Marquee Pylon angled directly at approaching +Z drivers */}
+            <group
+              position={[LOT_BUILDING_X + 6.4, y, z - 11.5]}
+              rotation={[0, Math.PI + 0.28, 0]}
+            >
+              <mesh position={[-2.8, 2.1, -0.08]}>
+                <boxGeometry args={[0.2, 4.2, 0.2]} />
+                <meshStandardMaterial color="#334155" roughness={0.6} metalness={0.5} />
+              </mesh>
+              <mesh position={[2.8, 2.1, -0.08]}>
+                <boxGeometry args={[0.2, 4.2, 0.2]} />
+                <meshStandardMaterial color="#334155" roughness={0.6} metalness={0.5} />
+              </mesh>
+              <group position={[0, 5.4, 0]}>
                 <Container
-                  sizeX={7.4}
-                  sizeY={2.0}
+                  sizeX={7.8}
+                  sizeY={2.8}
                   pixelSize={0.01}
                   fontFamilies={fontFamilies}
                   fontFamily="m6"
                   flexDirection="column"
                   justifyContent="center"
-                  gap={6}
-                  paddingX={22}
-                  paddingY={14}
+                  gap={8}
+                  paddingX={24}
+                  paddingY={16}
                   borderRadius={8}
-                  borderWidth={3}
+                  borderWidth={4}
                   borderColor={building.trimColor}
                   backgroundColor="#0b0f19"
                   cursor="pointer"
@@ -268,25 +250,23 @@ export function BoosterLots({
                     openBuilding(building);
                   }}
                 >
-                  <Text
-                    fontSize={18}
-                    fontWeight="bold"
-                    color={building.trimColor}
-                  >
-                    {`SHOP #${building.buildingNumber} • ${building.tierLabel.toUpperCase()}`}
+                  <Text fontSize={22} fontWeight="bold" color={building.trimColor}>
+                    {`PACK LOT #${building.buildingNumber} • ${building.tierLabel.toUpperCase()} • ${cars.length} CARS`}
                   </Text>
-                  <Text fontSize={26} fontWeight="bold" color="#f8fafc">
+                  <Text fontSize={34} fontWeight="bold" color="#f8fafc">
                     {packTitle}
                   </Text>
-                  <Text fontSize={15} color="#cbd5e1">
-                    {`${cardSummary} • [E] / CLICK TO OPEN`}
+                  <Text fontSize={19} color="#cbd5e1">
+                    {`${cardSummary} • CLICK PACK / [E] DRIVE ANY LOT CAR`}
                   </Text>
                 </Container>
               </group>
             </group>
 
-            {/* Deterministic Driveable Kolmo Vehicle ([F] to board) */}
-            <LotParkedCar spec={car} />
+            {/* 2–5 Deterministic Driveable Dealership Cars ([E]/[F] to board) */}
+            {cars.map((car) => (
+              <LotParkedCar key={car.id} spec={car} />
+            ))}
           </group>
         );
       })}
@@ -294,21 +274,21 @@ export function BoosterLots({
       {/* Roadside Cap Milepost Sign marking transition to Open Desert on Right Shoulder */}
       {showCapSign ? (
         <group
-          position={[LOT_BUILDING_X + 2.0, capSignY, capSignZ]}
-          rotation={[0, Math.PI + 0.35, 0]}
+          position={[LOT_BUILDING_X + 4.5, capSignY, capSignZ]}
+          rotation={[0, Math.PI + 0.3, 0]}
         >
-          <mesh position={[-2.2, 1.3, 0]}>
-            <boxGeometry args={[0.16, 2.6, 0.16]} />
+          <mesh position={[-2.6, 1.5, 0]}>
+            <boxGeometry args={[0.18, 3.0, 0.18]} />
             <meshStandardMaterial color="#334155" />
           </mesh>
-          <mesh position={[2.2, 1.3, 0]}>
-            <boxGeometry args={[0.16, 2.6, 0.16]} />
+          <mesh position={[2.6, 1.5, 0]}>
+            <boxGeometry args={[0.18, 3.0, 0.18]} />
             <meshStandardMaterial color="#334155" />
           </mesh>
-          <group position={[0, 3.3, 0.05]}>
+          <group position={[0, 4.0, 0.05]}>
             <Container
-              sizeX={6.4}
-              sizeY={1.9}
+              sizeX={7.2}
+              sizeY={2.2}
               pixelSize={0.01}
               fontFamilies={fontFamilies}
               fontFamily="m6"
@@ -316,17 +296,17 @@ export function BoosterLots({
               justifyContent="center"
               alignItems="center"
               gap={8}
-              paddingX={20}
-              paddingY={14}
+              paddingX={22}
+              paddingY={16}
               borderRadius={8}
-              borderWidth={3}
+              borderWidth={4}
               borderColor="#f59e0b"
               backgroundColor="#111827"
             >
-              <Text fontSize={20} fontWeight="bold" color="#fbbf24">
+              <Text fontSize={24} fontWeight="bold" color="#fbbf24">
                 {`— ANTE 1 PACK CAP REACHED (${packBuildings.length} MAX) —`}
               </Text>
-              <Text fontSize={16} color="#e2e8f0">
+              <Text fontSize={18} color="#e2e8f0">
                 RIGHT SHOULDER: OPEN DESERT AHEAD • LEFT BILLBOARDS CONTINUE -&gt; INFINITY
               </Text>
             </Container>
