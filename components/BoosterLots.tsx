@@ -250,13 +250,13 @@ export function BoosterLots({
                     openBuilding(building);
                   }}
                 >
-                  <Text fontSize={22} fontWeight="bold" color={building.trimColor}>
+                  <Text fontSize={28} fontWeight="bold" color={building.trimColor}>
                     {`PACK LOT #${building.buildingNumber} • ${building.tierLabel.toUpperCase()} • ${cars.length} CARS`}
                   </Text>
-                  <Text fontSize={34} fontWeight="bold" color="#f8fafc">
+                  <Text fontSize={44} fontWeight="bold" color="#f8fafc">
                     {packTitle}
                   </Text>
-                  <Text fontSize={19} color="#cbd5e1">
+                  <Text fontSize={24} color="#cbd5e1">
                     {`${cardSummary} • CLICK PACK / [E] DRIVE ANY LOT CAR`}
                   </Text>
                 </Container>

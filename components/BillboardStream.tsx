@@ -22,12 +22,19 @@ import { useHighwayStore } from "@/lib/store";
 import { resolveItemSprite, SPRITE_SHEETS, type SpriteSheetKey } from "@/lib/sprites";
 import { getHighwayAudio } from "@/lib/audio";
 
-function createNearestAtlasMap(): Record<SpriteSheetKey, THREE.Texture> {
+function createNearestAtlasMap(onLoaded?: () => void): Record<SpriteSheetKey, THREE.Texture> {
   const loader = new THREE.TextureLoader();
   const map = {} as Record<SpriteSheetKey, THREE.Texture>;
   for (const key of Object.keys(SPRITE_SHEETS) as SpriteSheetKey[]) {
     const meta = SPRITE_SHEETS[key];
-    const tex = loader.load(meta.publicUrl);
+    const tex = loader.load(meta.publicUrl, (loaded) => {
+      loaded.magFilter = THREE.NearestFilter;
+      loaded.minFilter = THREE.NearestFilter;
+      loaded.generateMipmaps = false;
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      loaded.needsUpdate = true;
+      onLoaded?.();
+    });
     tex.magFilter = THREE.NearestFilter;
     tex.minFilter = THREE.NearestFilter;
     tex.generateMipmaps = false;
@@ -75,7 +82,10 @@ export function BillboardStream() {
   );
 
   useEffect(() => {
-    sheetTexturesRef.current = createNearestAtlasMap();
+    sheetTexturesRef.current = createNearestAtlasMap(() => {
+      assignedSlotsRef.current.fill(-1);
+    });
+    assignedSlotsRef.current.fill(-1);
     return () => {
       if (sheetTexturesRef.current) {
         for (const tex of Object.values(sheetTexturesRef.current)) {
@@ -114,6 +124,8 @@ export function BillboardStream() {
       const prevStream = renderedStreamsRef.current[k];
 
       if (
+        sheetTexturesRef.current !== null &&
+        cardMaterials[k]?.map !== null &&
         prevSlot === targetSlot &&
         prevEpoch === currentEpoch &&
         prevStream === activeStream
@@ -305,21 +317,21 @@ export function BillboardStream() {
                 handleOpenSlot(k);
               }}
             >
-              <Container flexDirection="column" gap={10} flexGrow={1}>
+              <Container flexDirection="column" gap={12} flexGrow={1}>
                 <Text
-                  fontSize={24}
+                  fontSize={30}
                   fontWeight="bold"
                   color={sigs.accentColorSig}
                 >
                   {sigs.headerSig}
                 </Text>
-                <Text fontSize={40} fontWeight="bold" color="#f8fafc">
+                <Text fontSize={52} fontWeight="bold" color="#f8fafc">
                   {sigs.titleSig}
                 </Text>
-                <Text fontSize={22} color="#cbd5e1">
+                <Text fontSize={28} color="#cbd5e1">
                   {sigs.metaSig}
                 </Text>
-                <Text fontSize={22} fontWeight="bold" color="#fbbf24">
+                <Text fontSize={28} fontWeight="bold" color="#fbbf24">
                   {sigs.stickerSig}
                 </Text>
               </Container>

@@ -84,7 +84,7 @@ export function TopBarHud() {
           target.tagName === "TEXTAREA" ||
           target.isContentEditable);
 
-      if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.code === "KeyJ" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (!inInput) {
           e.preventDefault();
           setAnalyzerOpen(!useHighwayStore.getState().analyzerOpen);
@@ -208,12 +208,16 @@ export function TopBarHud() {
             ${dollars} • {ownedJokers.length}/6 JOKERS
           </Badge>
 
+          <Badge tone="blue" size="sm">
+            [Tab] Studio
+          </Badge>
+
           <Button
             tone={jamlError ? "red" : analyzerOpen ? "purple" : "blue"}
             size="sm"
             onClick={() => setAnalyzerOpen(!analyzerOpen)}
           >
-            {analyzerOpen ? "Close JAML [Tab]" : "JAML & Search [Tab]"}
+            {analyzerOpen ? "Close JAML [J]" : "JAML & Search [J]"}
           </Button>
         </Panel>
       </div>
