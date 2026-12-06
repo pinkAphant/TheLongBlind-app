@@ -45,8 +45,12 @@ function isAllowedOrigin(origin: string | null): boolean {
 }
 
 function buildCorsHeaders(origin: string | null): Record<string, string> {
-  const allowOrigin =
-    origin && isAllowedOrigin(origin) ? origin : "https://thelongblind.app";
+  if (origin && !isAllowedOrigin(origin)) {
+    return {
+      Vary: "Origin",
+    };
+  }
+  const allowOrigin = origin ?? "https://thelongblind.app";
   return {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
@@ -384,6 +388,12 @@ export default {
     const corsHeaders = buildCorsHeaders(origin);
 
     if (request.method === "OPTIONS") {
+      if (origin && !isAllowedOrigin(origin)) {
+        return new Response("Forbidden Origin", {
+          status: 403,
+          headers: corsHeaders,
+        });
+      }
       return new Response(null, { status: 204, headers: corsHeaders });
     }
 

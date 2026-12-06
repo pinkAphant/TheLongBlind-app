@@ -80,18 +80,20 @@ export function HighwayWorld({
     [starterGene],
   );
 
-  const [starterBundle, setStarterBundle] = useState<KhrAssetBundle>(
-    fallbackStarterBundle,
+  const [starterBundle, setStarterBundle] = useState<KhrAssetBundle | null>(
+    null,
   );
 
   useEffect(() => {
-    setStarterBundle(fallbackStarterBundle);
+    setStarterBundle(null);
     let cancelled = false;
     loadValidatedStarterSupercarBundle(starterGene)
       .then((b) => {
         if (!cancelled) setStarterBundle(b);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setStarterBundle(fallbackStarterBundle);
+      });
     return () => {
       cancelled = true;
     };
@@ -105,13 +107,14 @@ export function HighwayWorld({
   // Auto-pilot the starter vehicle on spawn ("Scroll faster...?" CUJ 1) and align chase camera along +Z
   const autoBoardedKeyRef = useRef<string>("");
   useEffect(() => {
+    if (!starterBundle) return;
     const runKey = `${seed}:${deck}:${initialSlot}:${starterBundle.scene.uuid}`;
     if (autoBoardedKeyRef.current === runKey) return;
 
     let attempts = 0;
     const timer = setInterval(() => {
       attempts += 1;
-      if (attempts > 35) {
+      if (attempts > 45) {
         clearInterval(timer);
         return;
       }
@@ -146,7 +149,7 @@ export function HighwayWorld({
           clearInterval(timer);
         }
       }
-    }, 120);
+    }, 90);
 
     return () => clearInterval(timer);
   }, [seed, deck, initialSlot, starterBundle, world, rapierWorld]);
@@ -269,15 +272,17 @@ export function HighwayWorld({
 
       <RoadRibbon road={activeWindow.corridorRoad} />
 
-      <Vehicle
-        key={`starter-${seed}-${deck}-${initialSlot}-${starterBundle.scene.uuid}`}
-        id="starter-cruiser"
-        label="Long Blind Interceptor"
-        bundle={starterBundle}
-        position={starterSpawn.carPose.position}
-        quaternion={starterSpawn.carPose.quaternion}
-        headlights
-      />
+      {starterBundle ? (
+        <Vehicle
+          key={`starter-${seed}-${deck}-${initialSlot}-${starterBundle.scene.uuid}`}
+          id="starter-cruiser"
+          label="Long Blind Interceptor"
+          bundle={starterBundle}
+          position={starterSpawn.carPose.position}
+          quaternion={starterSpawn.carPose.quaternion}
+          headlights
+        />
+      ) : null}
 
       <Bvh firstHitOnly>
         <Suspense fallback={null}>

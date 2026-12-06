@@ -1,15 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
+  CancellationToken,
   convertJamlFormat,
   createAnte1Session,
   ensureMotelyBooted,
+  runMotelySeedSearch,
   validateAndNormalizeJaml,
 } from "../lib/motely-core";
 import { normalizeDeck, normalizeSeed } from "../lib/jaml";
 import {
   HighwayChunkCache,
+  attachRearRocketBoosters,
   buildActiveAnte1Window,
   buildProceduralVehicleBundle,
   deriveLotVehicleSpec,
@@ -19,6 +23,7 @@ import {
   verifyVehicleBundleSi,
   worldZToSlotIndex,
 } from "../lib/highway";
+import { ingestPlayableGlb } from "@pinkaphant/kolmo/autorig";
 import {
   POSE_PACKET_BYTES,
   decodePosePacket,
@@ -254,4 +259,77 @@ test("multiplayer binary 40-byte pose codec and room ID validation", () => {
   assert.ok(Math.abs(decoded.z - 512.75) < 1e-3);
   assert.ok(Math.abs(decoded.speedKmh - 284.5) < 1e-3);
   assert.equal(decoded.carGeneUint32, 0x8a4f19c2);
+});
+
+test("BalatroSupercar.glb SI orientation, +X wheel axle spin, and twin rear rocket boosters", async () => {
+  (globalThis as unknown as { self?: unknown }).self ??= globalThis;
+  const raw = readFileSync("./public/models/BalatroSupercar.glb");
+  const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+  const rigged = await ingestPlayableGlb(ab, {
+    targetLengthM: 4.5,
+    massKg: 1280,
+    engineHorsepower: 680,
+  });
+  const boosted = attachRearRocketBoosters(rigged, 1280);
+  const si = verifyVehicleBundleSi(boosted);
+  assert.equal(si.ok, true, si.reason);
+  assert.deepEqual(si.scale, [1, 1, 1]);
+  assert.equal(si.wheelCount, 4);
+  assert.equal(boosted.propellers.length, 2, "Expected twin rear rocket boosters");
+  assert.equal(boosted.flightTune?.controlMode, "6DOF");
+  for (const p of boosted.propellers) {
+    assert.ok(p.position[2] < -1.5, "Booster nozzle must sit at rear (-Z)");
+    assert.ok(p.maxThrust > 5000, "Booster must provide +Z highway thrust");
+  }
+});
+
+test("Erratic deck rank/suit JAML highlighting and responsive CancellationToken yield", async () => {
+  await ensureMotelyBooted();
+
+  const erraticSession = createAnte1Session({
+    seed: "F9111111",
+    deck: "Erratic",
+    jamlSource: `must:\n  - erraticRank: Ace\n  - or: ~\n    clauses:\n      - legendaryJoker: Perkeo\n`,
+    pageSize: 52,
+  });
+  const aceMatches = erraticSession.initial.firstPage.streams.erraticDeck.filter(
+    (it) => it.isJamlMatch,
+  );
+  assert.ok(aceMatches.length > 0, "Expected Erratic Deck Ace cards to highlight");
+  assert.ok(aceMatches.every((it) => it.rank === "Ace"));
+
+  const soulMatches =
+    erraticSession.initial.firstPage.streams.legendaryOrder.filter(
+      (it) => it.isJamlMatch,
+    );
+  assert.ok(
+    soulMatches.length > 0,
+    "Expected nested clauses: list to highlight Perkeo in legendaryOrder",
+  );
+
+  const cts = new CancellationToken();
+  const t0 = Date.now();
+  setTimeout(() => cts.cancel(), 150);
+  const summary = await runMotelySeedSearch(
+    {
+      jamlSource: JSON.stringify({
+        deck: "Ghost",
+        must: [
+          { legendaryJoker: "Perkeo", antes: [1] },
+          { joker: "Blueprint", edition: "Negative", antes: [1] },
+          { joker: "Brainstorm", edition: "Negative", antes: [1] },
+        ],
+      }),
+      mode: "sequential",
+      limit: 50,
+    },
+    {},
+    cts,
+  );
+  const elapsed = Date.now() - t0;
+  assert.equal(summary.cancelled, true);
+  assert.ok(
+    elapsed < 600,
+    `Expected search cancellation to yield within <600ms, took ${elapsed}ms`,
+  );
 });

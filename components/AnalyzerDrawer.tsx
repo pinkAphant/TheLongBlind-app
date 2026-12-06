@@ -254,17 +254,29 @@ export function AnalyzerDrawer() {
                 onChange={(e) => setDraftJaml(e.target.value)}
                 rows={9}
                 spellCheck={false}
-                className="w-full rounded border border-white/20 bg-black/55 p-2.5 font-mono text-xs text-slate-100 focus:outline-none focus:border-sky-400"
+                aria-invalid={jamlError ? "true" : "false"}
+                aria-describedby={
+                  jamlError ? "jaml-editor-error" : "jaml-editor-help"
+                }
+                className={`j-input font-mono text-xs leading-relaxed resize-y ${
+                  jamlError ? "border-red-500" : ""
+                }`}
+                data-mono="true"
+                data-invalid={jamlError ? "" : undefined}
               />
               {jamlError ? (
                 <div
+                  id="jaml-editor-error"
                   role="alert"
-                  className="rounded border border-red-400/60 bg-red-950/70 px-2.5 py-1.5 text-xs font-mono text-red-200"
+                  className="j-field__error rounded border border-red-400/60 bg-red-950/70 px-2.5 py-1.5 text-xs font-mono text-red-200"
                 >
                   {jamlError}
                 </div>
               ) : (
-                <div className="text-[11px] font-mono opacity-70">
+                <div
+                  id="jaml-editor-help"
+                  className="j-field__description text-[11px] font-mono opacity-75"
+                >
                   Validated with motely-wasm JamlConfigLoader.check + Errors.last()
                 </div>
               )}

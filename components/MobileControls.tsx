@@ -19,21 +19,24 @@ export function MobileControls() {
   return (
     <div className="fixed inset-0 z-10 pointer-events-none">
       <div className="pointer-events-auto">
-        <Joystick id="move" />
+        <Joystick
+          id="left"
+          joystickWrapperStyle={{ left: 16, bottom: 92 }}
+        />
         <VirtualButton
           id="interact"
           label="F"
-          buttonWrapperStyle={{ right: 92, bottom: 92 }}
+          buttonWrapperStyle={{ right: 92, bottom: 268 }}
         />
         <VirtualButton
           id="run"
           label="BOOST"
-          buttonWrapperStyle={{ right: 24, bottom: 92 }}
+          buttonWrapperStyle={{ right: 20, bottom: 268 }}
         />
         <VirtualButton
           id="brake"
           label="BRAKE"
-          buttonWrapperStyle={{ right: 24, bottom: 24 }}
+          buttonWrapperStyle={{ right: 20, bottom: 198 }}
         />
       </div>
     </div>

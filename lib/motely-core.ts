@@ -196,6 +196,8 @@ function collectPositiveClauses(filter: JamlFilter | null): JamlClause[] {
         pushAll(c.and);
       } else if ("or" in c && Array.isArray(c.or)) {
         pushAll(c.or);
+      } else if ("clauses" in c && Array.isArray(c.clauses)) {
+        pushAll(c.clauses as JamlClause[]);
       } else {
         out.push(c);
       }
@@ -329,11 +331,98 @@ export function doesDecodedItemMatchFilter(
     const stdTargets = [
       ...normalizeNamesField(c.standardCard),
       ...normalizeNamesField(c.standardCards),
+      ...normalizeNamesField(c.erraticRank),
+      ...normalizeNamesField(c.erraticRanks),
+      ...normalizeNamesField(c.erraticSuit),
+      ...normalizeNamesField(c.erraticSuits),
     ];
-    if (stdTargets.length > 0 || "standardCard" in c || "standardCards" in c) {
+    if (
+      stdTargets.length > 0 ||
+      "standardCard" in c ||
+      "standardCards" in c ||
+      "erraticRank" in c ||
+      "erraticRanks" in c ||
+      "erraticSuit" in c ||
+      "erraticSuits" in c
+    ) {
       if (item.category !== "Standardcard") continue;
-      if (stdTargets.includes("Any") || stdTargets.includes(item.enumKey)) {
+      const reqRanks = [
+        ...normalizeNamesField(c.rank),
+        ...normalizeNamesField(c.ranks),
+        ...normalizeNamesField(c.erraticRank),
+        ...normalizeNamesField(c.erraticRanks),
+      ];
+      if (
+        reqRanks.length > 0 &&
+        !reqRanks.includes("Any") &&
+        (!item.rank || !reqRanks.includes(item.rank))
+      ) {
+        continue;
+      }
+      const reqSuits = [
+        ...normalizeNamesField(c.suit),
+        ...normalizeNamesField(c.suits),
+        ...normalizeNamesField(c.erraticSuit),
+        ...normalizeNamesField(c.erraticSuits),
+      ];
+      if (
+        reqSuits.length > 0 &&
+        !reqSuits.includes("Any") &&
+        (!item.suit || !reqSuits.includes(item.suit))
+      ) {
+        continue;
+      }
+      const reqEnh = [
+        ...normalizeNamesField(c.enhancement),
+        ...normalizeNamesField(c.enhancements),
+      ];
+      if (
+        reqEnh.length > 0 &&
+        !reqEnh.includes("Any") &&
+        !reqEnh.includes(item.enhancement)
+      ) {
+        continue;
+      }
+      const reqSeals = [
+        ...normalizeNamesField(c.seal),
+        ...normalizeNamesField(c.seals),
+      ];
+      if (
+        reqSeals.length > 0 &&
+        !reqSeals.includes("Any") &&
+        !reqSeals.includes(item.seal)
+      ) {
+        continue;
+      }
+      const cardNames = [
+        ...normalizeNamesField(c.standardCard),
+        ...normalizeNamesField(c.standardCards),
+      ];
+      if (
+        cardNames.length === 0 ||
+        cardNames.includes("Any") ||
+        cardNames.includes(item.enumKey)
+      ) {
         return true;
+      }
+      continue;
+    }
+
+    const soulOrderEntries = [
+      ...(Array.isArray(c.soulOrder) ? c.soulOrder : []),
+      ...(Array.isArray(c.soulOrders) ? c.soulOrders : []),
+      ...(Array.isArray(c.entries) ? c.entries : []),
+    ];
+    if (soulOrderEntries.length > 0) {
+      if (item.category !== "Joker") continue;
+      for (const entry of soulOrderEntries) {
+        if (typeof entry === "string" && entry === item.enumKey) {
+          return true;
+        }
+        if (entry && typeof entry === "object" && "joker" in entry) {
+          const j = String((entry as Record<string, unknown>).joker);
+          if (j === "Any" || j === item.enumKey) return true;
+        }
       }
     }
   }
@@ -1124,23 +1213,31 @@ export async function runMotelySeedSearch(
 
   let settings = JamlSearchBuilder.createSettings(config)
     .withQuietMode(true)
-    .withProgressReportIntervalMs(120n)
+    .withProgressReportIntervalMs(100n)
     .stopAfter(BigInt(limit));
 
   if (mode === "keyword" && options.keywords && options.keywords.length > 0) {
-    settings = settings.withKeywordSearch([...options.keywords]);
+    settings = settings
+      .withProviderBatchSeedCount(2048)
+      .withKeywordSearch([...options.keywords]);
   } else if (mode === "random") {
-    settings = settings.withRandomSearch(options.randomCount ?? 250_000);
+    settings = settings
+      .withProviderBatchSeedCount(2048)
+      .withRandomSearch(options.randomCount ?? 250_000);
   } else if (mode === "aesthetic") {
     const aes =
       options.aesthetic && MotelyAesthetic[options.aesthetic] !== undefined
         ? MotelyAesthetic[options.aesthetic]
         : MotelyAesthetic.Balatro;
-    settings = settings.withAestheticSearch(aes);
+    settings = settings
+      .withProviderBatchSeedCount(2048)
+      .withAestheticSearch(aes);
   } else if (mode === "seedList" && options.seedList?.length) {
-    settings = settings.withSeedList([...options.seedList]);
+    settings = settings
+      .withProviderBatchSeedCount(2048)
+      .withSeedList([...options.seedList]);
   } else {
-    settings = settings.withSequentialSearch();
+    settings = settings.withBatchCharacterCount(2).withSequentialSearch();
   }
 
   const hits: SeedSearchHit[] = [];
@@ -1176,7 +1273,8 @@ export async function runMotelySeedSearch(
       hits,
       totalSeedsSearched: Number(search.totalSeedsSearched),
       elapsedMs: Number(search.elapsedMs),
-      cancelled: !search.isCompleted && !search.stoppedOnMatchLimit,
+      cancelled:
+        Boolean(token.isCancellationRequested) && !search.stoppedOnMatchLimit,
     };
   } catch (err) {
     const detail = Errors.last();

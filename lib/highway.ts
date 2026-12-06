@@ -438,11 +438,11 @@ export function loadValidatedStarterSupercarBundle(
         const rigged = await ingestPlayableGlb(ab, {
           targetLengthM: 4.5,
           massKg: 1280,
-          engineHorsepower: 620,
+          engineHorsepower: 680,
         });
         const check = verifyVehicleBundleSi(rigged);
         if (check.ok) {
-          return rigged;
+          return attachRearRocketBoosters(rigged, 1280);
         }
       }
     } catch {
@@ -450,13 +450,100 @@ export function loadValidatedStarterSupercarBundle(
     }
     return buildProceduralVehicleBundle(fallbackGene, {
       label: "Long Blind Interceptor",
-      hp: 620,
+      hp: 680,
       massKg: 1280,
     });
   })();
 
   bundleCache.set(cacheKey, promise);
   return promise;
+}
+
+/**
+ * Equips an ingested `.glb` chassis (`BalatroSupercar.glb`) with twin rear `+Z` rocket thrusters
+ * (`waterConfig: { airThrustScale: 1 }`, `flightTune: { controlMode: "6DOF" }`) so holding `Shift`
+ * accelerates smoothly past 300–360+ km/h along the infinite Ante 1 highway.
+ */
+export function attachRearRocketBoosters(
+  bundle: KhrAssetBundle,
+  massKg = 1280,
+): KhrAssetBundle {
+  if (bundle.propellers.length > 0) {
+    return bundle;
+  }
+  bundle.scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(bundle.scene);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+
+  const chassisObj = bundle.bodies[0]?.object ?? bundle.scene;
+  const comY = bundle.centerOfMass?.[1] ?? 0.05;
+  const zRear = Number.isFinite(box.min.z) ? box.min.z - 0.06 : -2.0;
+  const halfTrackX = Math.max(0.32, size.x * 0.26);
+
+  const podMat = new THREE.MeshStandardMaterial({
+    color: "#27272a",
+    roughness: 0.38,
+    metalness: 0.72,
+  });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: "#38bdf8",
+    emissive: "#0284c7",
+    emissiveIntensity: 1.5,
+    roughness: 0.2,
+  });
+
+  const propellers: KhrAssetBundle["propellers"][number][] = [];
+  for (const [suffix, sx] of [
+    ["l", 1],
+    ["r", -1],
+  ] as const) {
+    const pName = `booster_${suffix}`;
+    const pGrp = new THREE.Group();
+    pGrp.name = pName;
+    const px = Math.round(sx * halfTrackX * 1000) / 1000;
+    const py = Math.round(Math.max(0.08, comY) * 1000) / 1000;
+    const pz = Math.round(zRear * 1000) / 1000;
+    pGrp.position.set(px, py, pz);
+    pGrp.quaternion.set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+
+    const nozzle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.105, 0.26, 10),
+      podMat,
+    );
+    pGrp.add(nozzle);
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 0.04, 10),
+      glowMat,
+    );
+    core.position.set(0, -0.13, 0);
+    pGrp.add(core);
+    chassisObj.add(pGrp);
+
+    propellers.push({
+      nodeName: pName,
+      object: pGrp,
+      position: [px, py, pz],
+      quaternion: [Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+      maxThrust: Math.round(massKg * 6.4),
+      torqueRatio: 0,
+      spinVisual: false,
+      boostMultiplier: 1.5,
+    });
+  }
+
+  bundle.scene.updateMatrixWorld(true);
+  return {
+    ...bundle,
+    propellers,
+    flightTune: {
+      controlMode: "6DOF",
+      rateP: 0,
+      baseControlTorque: 0,
+      linearDamping6DOF: 0,
+      ...bundle.flightTune,
+    },
+  };
 }
 
 export function parseVehicleGeneOrFallback(raw: string): number {

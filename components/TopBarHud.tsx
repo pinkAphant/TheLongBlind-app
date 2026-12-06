@@ -219,7 +219,13 @@ export function TopBarHud() {
       </div>
 
       {nearbyPrompt ? (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-20 pointer-events-auto">
+        <div
+          className={`fixed bottom-24 z-20 pointer-events-auto transition-all ${
+            analyzerOpen
+              ? "left-3"
+              : "left-1/2 -translate-x-1/2"
+          }`}
+        >
           <Panel className="px-4 py-2.5 flex items-center gap-3">
             <div className="text-xs font-mono">
               <div className="font-semibold text-amber-300">
