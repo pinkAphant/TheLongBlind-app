@@ -136,3 +136,10 @@ dist
 .pnp.*
 .DS_Store
 /.vite
+
+# Vercel & Cloudflare local state
+.vercel
+.wrangler
+.dev.vars
+.env*
+!.env.example

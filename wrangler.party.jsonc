@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "thelongblind-party",
+  "account_id": "16b4da1317666eab13c871b71e3396f7",
+  "main": "party/highway-room.ts",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HighwayRoom",
+        "class_name": "HighwayRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["HighwayRoom"]
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}
